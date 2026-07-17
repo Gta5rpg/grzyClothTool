@@ -1073,7 +1073,15 @@ public class BuildResourceHelper
             var drawable = allCompDrawablesArray[i];
             compInfos[i].pedXml_audioID = JenkHash.GenHash(drawable.Audio);
             compInfos[i].pedXml_audioID2 = JenkHash.GenHash("none"); //todo
-            compInfos[i].pedXml_expressionMods = new ArrayOfFloats5 { f0 = 0, f1 = 0, f2 = 0, f3 = 0, f4 = drawable.EnableHighHeels ? drawable.HighHeelsValue : 0 }; //expression mods
+            compInfos[i].pedXml_expressionMods = new ArrayOfFloats5
+            {
+                // f0 on hair (comp 2) = hair scale under hats, negative value lowers the hair when any hat prop is worn
+                f0 = drawable.TypeNumeric == 2 && drawable.EnableHairScale ? -drawable.HairScaleValue : 0,
+                f1 = 0,
+                f2 = 0,
+                f3 = 0,
+                f4 = drawable.EnableHighHeels ? drawable.HighHeelsValue : 0 // f4 on feet (comp 6) = high heels height
+            };
             compInfos[i].flags = (uint)drawable.Flags;
             compInfos[i].inclusions = 0;
             compInfos[i].exclusions = 0;
@@ -1339,8 +1347,9 @@ public class BuildResourceHelper
     {
         //taken from ymteditor because it works fine xd
         var shouldGenCreatureHeels = drawables.Any(x => x.EnableHighHeels);
-        var shouldGenCreatureHats = drawables.Any(x => x.EnableHairScale);
-        if (!shouldGenCreatureHeels && !shouldGenCreatureHats) return null;
+        var shouldGenCreatureHats = drawables.Any(x => x.IsProp && x.EnableHairScale);
+        var shouldGenCreatureHairs = drawables.Any(x => x.TypeNumeric == 2 && x.IsComponent && x.EnableHairScale);
+        if (!shouldGenCreatureHeels && !shouldGenCreatureHats && !shouldGenCreatureHairs) return null;
 
         XElement xml = new("CCreatureMetaData");
         XElement pedCompExpressions = new("pedCompExpressions");
@@ -1355,6 +1364,24 @@ public class BuildResourceHelper
                 pedCompItem.Add(new XElement("pedCompExpressionIndex", new XAttribute("value", string.Format("0x{0:X}", 4))));
                 pedCompItem.Add(new XElement("tracks", new XAttribute("content", "char_array"), 33));
                 pedCompItem.Add(new XElement("ids", new XAttribute("content", "short_array"), 28462));
+                pedCompItem.Add(new XElement("types", new XAttribute("content", "char_array"), 2));
+                pedCompItem.Add(new XElement("components", new XAttribute("content", "char_array"), 1));
+                pedCompExpressions.Add(pedCompItem);
+            }
+        }
+
+        if (shouldGenCreatureHairs)
+        {
+            // hair scale under hats - same "hat" track (13201) as prop expressions, expression index 0 maps to expressionMods f0 in the ymt
+            var hairDrawables = drawables.Where(x => x.TypeNumeric == 2 && x.IsComponent);
+            foreach (var comp in hairDrawables)
+            {
+                XElement pedCompItem = new("Item");
+                pedCompItem.Add(new XElement("pedCompID", new XAttribute("value", string.Format("0x{0:X}", 2))));
+                pedCompItem.Add(new XElement("pedCompVarIndex", new XAttribute("value", string.Format("0x{0:X}", comp.Number - chunkOffset))));
+                pedCompItem.Add(new XElement("pedCompExpressionIndex", new XAttribute("value", string.Format("0x{0:X}", 0))));
+                pedCompItem.Add(new XElement("tracks", new XAttribute("content", "char_array"), 33));
+                pedCompItem.Add(new XElement("ids", new XAttribute("content", "short_array"), 13201));
                 pedCompItem.Add(new XElement("types", new XAttribute("content", "char_array"), 2));
                 pedCompItem.Add(new XElement("components", new XAttribute("content", "char_array"), 1));
                 pedCompExpressions.Add(pedCompItem);

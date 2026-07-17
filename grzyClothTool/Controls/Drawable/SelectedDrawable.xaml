@@ -425,13 +425,45 @@
                                                               IsChecked="{Binding SelectedAddon.FirstDrawable.EnableHairScale}" 
                                                               IsUpdated="SelectedDrawable_Updated"
                                                               Margin="0,0,0,8" />
-                                        <c:ModernLabelNumericUpDown IsEnabled="{Binding ElementName=EnableHairScaleMulti, Path=IsChecked}" 
-                                                                   Tag="HairScaleValue" 
-                                                                   Label="Hair scale" 
-                                                                   Value="{Binding SelectedAddon.FirstDrawable.HairScaleValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" 
-                                                                   Increment="0.05" 
-                                                                   Maximum="1.0" 
-                                                                   Minimum="0.0" 
+                                        <c:ModernLabelNumericUpDown IsEnabled="{Binding ElementName=EnableHairScaleMulti, Path=IsChecked}"
+                                                                   Tag="HairScaleValue"
+                                                                   Label="Hair scale"
+                                                                   Value="{Binding SelectedAddon.FirstDrawable.HairScaleValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                   Increment="0.05"
+                                                                   Maximum="1.0"
+                                                                   Minimum="0.0"
+                                                                   IsUpdated="SelectedDrawable_Updated" />
+                                    </StackPanel>
+
+                                    <StackPanel Margin="0,0,0,16">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding SelectedAddon.FirstDrawable.IsProp}" Value="False" />
+                                                            <Condition Binding="{Binding SelectedAddon.FirstDrawable.TypeNumeric}" Value="2" />
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+
+                                        <c:ModernLabelCheckBox x:Name="EnableHairScaleHairMulti"
+                                                              Tag="EnableHairScale"
+                                                              Label="Enable Hair scale (under hats)"
+                                                              IsChecked="{Binding SelectedAddon.FirstDrawable.EnableHairScale}"
+                                                              IsUpdated="SelectedDrawable_Updated"
+                                                              Margin="0,0,0,8" />
+                                        <c:ModernLabelNumericUpDown IsEnabled="{Binding ElementName=EnableHairScaleHairMulti, Path=IsChecked}"
+                                                                   Tag="HairScaleValue"
+                                                                   Label="Hair scale"
+                                                                   Value="{Binding SelectedAddon.FirstDrawable.HairScaleValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                   Increment="0.05"
+                                                                   Maximum="1.0"
+                                                                   Minimum="0.0"
                                                                    IsUpdated="SelectedDrawable_Updated" />
                                     </StackPanel>
 
@@ -447,7 +479,7 @@
                                             </Style>
                                         </StackPanel.Style>
 
-                                        <c:ModernLabelCheckBox x:Name="EnableHighHeelsMulti" 
+                                        <c:ModernLabelCheckBox x:Name="EnableHighHeelsMulti"
                                                               Tag="EnableHighHeels" 
                                                               Label="Enable High heels" 
                                                               IsChecked="{Binding SelectedAddon.FirstDrawable.EnableHighHeels}" 
@@ -1368,19 +1400,51 @@
                                         </Style>
                                     </StackPanel.Style>
 
-                                    <c:ModernLabelCheckBox x:Name="EnableHairScale" 
-                                                          Tag="EnableHairScale" 
-                                                          Label="Enable Hair scale" 
-                                                          IsChecked="{Binding SelectedAddon.SelectedDrawable.EnableHairScale}" 
+                                    <c:ModernLabelCheckBox x:Name="EnableHairScale"
+                                                          Tag="EnableHairScale"
+                                                          Label="Enable Hair scale"
+                                                          IsChecked="{Binding SelectedAddon.SelectedDrawable.EnableHairScale}"
                                                           IsUpdated="SelectedDrawable_Updated"
                                                           Margin="0,0,0,8" />
-                                    <c:ModernLabelNumericUpDown IsEnabled="{Binding ElementName=EnableHairScale, Path=IsChecked}" 
-                                                               Tag="HairScaleValue" 
-                                                               Label="Hair scale" 
-                                                               Value="{Binding SelectedAddon.SelectedDrawable.HairScaleValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" 
-                                                               Increment="0.05" 
-                                                               Maximum="1.0" 
-                                                               Minimum="0.0" 
+                                    <c:ModernLabelNumericUpDown IsEnabled="{Binding ElementName=EnableHairScale, Path=IsChecked}"
+                                                               Tag="HairScaleValue"
+                                                               Label="Hair scale"
+                                                               Value="{Binding SelectedAddon.SelectedDrawable.HairScaleValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                               Increment="0.05"
+                                                               Maximum="1.0"
+                                                               Minimum="0.0"
+                                                               IsUpdated="SelectedDrawable_Updated" />
+                                </StackPanel>
+
+                                <StackPanel Margin="0,0,0,16">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding SelectedAddon.SelectedDrawable.IsProp}" Value="False" />
+                                                        <Condition Binding="{Binding SelectedAddon.SelectedDrawable.TypeNumeric}" Value="2" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+
+                                    <c:ModernLabelCheckBox x:Name="EnableHairScaleHair"
+                                                          Tag="EnableHairScale"
+                                                          Label="Enable Hair scale (under hats)"
+                                                          IsChecked="{Binding SelectedAddon.SelectedDrawable.EnableHairScale}"
+                                                          IsUpdated="SelectedDrawable_Updated"
+                                                          Margin="0,0,0,8" />
+                                    <c:ModernLabelNumericUpDown IsEnabled="{Binding ElementName=EnableHairScaleHair, Path=IsChecked}"
+                                                               Tag="HairScaleValue"
+                                                               Label="Hair scale"
+                                                               Value="{Binding SelectedAddon.SelectedDrawable.HairScaleValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                               Increment="0.05"
+                                                               Maximum="1.0"
+                                                               Minimum="0.0"
                                                                IsUpdated="SelectedDrawable_Updated" />
                                 </StackPanel>
 
@@ -1396,7 +1460,7 @@
                                         </Style>
                                     </StackPanel.Style>
 
-                                    <c:ModernLabelCheckBox x:Name="EnableHighHeels" 
+                                    <c:ModernLabelCheckBox x:Name="EnableHighHeels"
                                                           Tag="EnableHighHeels" 
                                                           Label="Enable High heels" 
                                                           IsChecked="{Binding SelectedAddon.SelectedDrawable.EnableHighHeels}" 

@@ -482,6 +482,12 @@ namespace grzyClothTool.Models
                             drawable.EnableHighHeels = true;
                             drawable.HighHeelsValue = compInfo.Data.pedXml_expressionMods.f4;
                         }
+                        // f0 on hair components = hair scale under hats
+                        if (!drawable.IsProp && drawable.TypeNumeric == 2 && compInfo.Data.pedXml_expressionMods.f0 != 0)
+                        {
+                            drawable.EnableHairScale = true;
+                            drawable.HairScaleValue = Math.Abs(compInfo.Data.pedXml_expressionMods.f0);
+                        }
                     }
 
                     if (drawable.IsProp && pedPropMetaDataDict.TryGetValue(ymtKey, out MCPedPropMetaData pedPropMetaData))
