@@ -314,7 +314,7 @@ public class Addon : INotifyPropertyChanged
             var currentAddon = MainWindow.AddonManager.Addons[currentAddonIndex];
             var countOfType = currentAddon.Drawables.Count(x => x.TypeNumeric == typeNumeric && x.IsProp == isProp && x.Sex == sex);
 
-            // If the number of drawables of this type has reached 128, move to the next addon
+            // If the number of drawables of this type has reached the max, move to the next addon
             if (countOfType >= GlobalConstants.MAX_DRAWABLES_IN_ADDON)
             {
                 currentAddonIndex++;
@@ -384,12 +384,17 @@ public class Addon : INotifyPropertyChanged
 
     public byte[] GenerateAvailComp()
     {
+        return GenerateAvailComp(Drawables);
+    }
+
+    public static byte[] GenerateAvailComp(IEnumerable<GDrawable> drawables)
+    {
         byte[] genAvailComp = [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255];
         byte compCount = 0;
 
         for (int i = 0; i < genAvailComp.Length; i++)
         {
-            var compExist = Drawables.Where(x => x.TypeNumeric == i && x.IsProp == false).Any();
+            var compExist = drawables.Where(x => x.TypeNumeric == i && x.IsProp == false).Any();
             if (compExist)
             {
                 genAvailComp[i] = compCount;

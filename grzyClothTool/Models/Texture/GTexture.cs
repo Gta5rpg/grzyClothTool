@@ -269,7 +269,13 @@ public class GTexture : INotifyPropertyChanged
 
     public string GetBuildName()
     {
-        string name = $"{TypeName}_diff_{Number:D3}_{TxtLetter}";
+        return GetBuildName(Number);
+    }
+
+    // overload with explicit number, used at build time when a drawable gets a chunk-local number (FiveM 128 split)
+    public string GetBuildName(int number)
+    {
+        string name = $"{TypeName}_diff_{number:D3}_{TxtLetter}";
         return IsProp ? name : $"{name}_{(HasSkin ? "whi" : "uni")}";
     }
 

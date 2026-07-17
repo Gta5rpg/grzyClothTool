@@ -34,6 +34,15 @@ public class BuildResourceHelper
     private readonly List<string> firstPersonFiles = [];
     private BuildResourceType _buildResourceType;
 
+    // drawables of the currently built resource - either the whole addon, or a chunk of it (FiveM 128 split)
+    private List<GDrawable> _buildDrawables = [];
+    private int _chunkOffset;
+
+    // FiveM engine only supports 128 drawables per category, other targets support 256
+    private int DrawableLimit => _buildResourceType == BuildResourceType.FiveM
+        ? GlobalConstants.MAX_DRAWABLES_IN_ADDON_FIVEM
+        : GlobalConstants.MAX_DRAWABLES_IN_ADDON_LIMIT;
+
     public BuildResourceHelper(string name, string path, IProgress<int> progress, BuildResourceType resourceType, bool splitAddons)
     {
         _projectName = name;
@@ -43,7 +52,8 @@ public class BuildResourceHelper
         _buildResourceType = resourceType;
         _splitAddons = splitAddons;
 
-        shouldUseNumber = MainWindow.AddonManager.Addons.Count > 1;
+        // number the resources when more than one will be generated (multiple addons or FiveM chunk split)
+        shouldUseNumber = MainWindow.AddonManager.Addons.Sum(GetChunkCount) > 1;
 
         var buildParentDir = Path.GetDirectoryName(_baseBuildPath);
         Directory.CreateDirectory(_baseBuildPath);
@@ -54,6 +64,35 @@ public class BuildResourceHelper
     public void SetAddon(Addon addon)
     {
         _addon = addon;
+        _buildDrawables = [.. addon.Drawables];
+        _chunkOffset = 0;
+    }
+
+    /// <summary>
+    /// Sets a chunk of an addon as the current build unit. Each chunk holds up to DrawableLimit
+    /// drawables per category, numbered locally from 0 (drawable numbers are per-category, so
+    /// chunk membership and local number are derived from Number directly).
+    /// </summary>
+    public void SetAddonChunk(Addon addon, int chunkIndex)
+    {
+        _addon = addon;
+        _chunkOffset = chunkIndex * DrawableLimit;
+        _buildDrawables = addon.Drawables.Where(x => x.Number / DrawableLimit == chunkIndex).ToList();
+    }
+
+    /// <summary>
+    /// How many resources the addon has to be split into for the current resource type.
+    /// </summary>
+    public int GetChunkCount(Addon addon)
+    {
+        return addon.Drawables.Count == 0 ? 1 : addon.Drawables.Max(x => x.Number) / DrawableLimit + 1;
+    }
+
+    // drawable name with a chunk-local number (matches GDrawable.SetDrawableName naming)
+    private static string GetDrawableBuildName(GDrawable d, int chunkOffset)
+    {
+        string name = $"{d.TypeName}_{d.Number - chunkOffset:D3}";
+        return d.IsProp ? name : $"{name}_{(d.HasSkin ? "r" : "u")}";
     }
 
     public void SetNumber(int number)
@@ -81,85 +120,81 @@ public class BuildResourceHelper
         var pedName = GetPedName(sex);
         var projectName = GetProjectName(counter);
 
-        var drawables = _addon.Drawables.Where(x => x.Sex == sex).ToList();
-        var drawableGroups = drawables.Select((x, i) => new { Index = i, Value = x })
-                                       .GroupBy(x => x.Value.Number / GlobalConstants.MAX_DRAWABLES_IN_ADDON)
-                                       .Select(x => x.Select(v => v.Value).OrderBy(d => d.Number).ToList())
-                                       .ToList();
+        // capture chunk state synchronously - instance state can be changed for the next chunk while this task is awaiting
+        var chunkOffset = _chunkOffset;
+        var drawables = _buildDrawables.Where(x => x.Sex == sex).OrderBy(x => x.Number).ToList();
 
         var streamDirectory = Path.Combine(_buildPath, "stream");
         Directory.CreateDirectory(streamDirectory);
-        
+
         var yddPathsDict = await BatchResaveYdd(drawables, maxParallelism: 4, progress: _progress);
-        
+
         var fileOperations = new List<Task>();
-        
+
         var ymtPath = Path.Combine(streamDirectory, $"{pedName}_{projectName}.ymt");
         fileOperations.Add(File.WriteAllBytesAsync(ymtPath, ymtBytes));
 
-        foreach (var group in drawableGroups)
+        foreach (var d in drawables)
         {
-            foreach (var d in group)
+            var tempYddPath = yddPathsDict[d];
+
+            var drawablePedName = d.IsProp ? $"{pedName}_p" : pedName;
+
+            var folderPath = SimplePathBuilder.BuildPath(d, _buildPath, _buildResourceType);
+            Directory.CreateDirectory(folderPath);
+
+            var localName = GetDrawableBuildName(d, chunkOffset);
+            var prefix = RemoveInvalidChars($"{drawablePedName}_{projectName}^");
+            var finalPath = Path.Combine(folderPath, $"{prefix}{localName}{Path.GetExtension(d.FullFilePath)}");
+            fileOperations.Add(FileHelper.CopyAsync(tempYddPath, finalPath));
+
+            if (!string.IsNullOrEmpty(d.ClothPhysicsPath))
             {
-                var tempYddPath = yddPathsDict[d];
+                fileOperations.Add(FileHelper.CopyAsync(d.FullClothPhysicsPath, Path.Combine(folderPath, $"{prefix}{localName}{Path.GetExtension(d.ClothPhysicsPath)}")));
+            }
 
-                var drawablePedName = d.IsProp ? $"{pedName}_p" : pedName;
-                
-                var folderPath = SimplePathBuilder.BuildPath(d, _buildPath, _buildResourceType);
-                Directory.CreateDirectory(folderPath);
-                
-                var prefix = RemoveInvalidChars($"{drawablePedName}_{projectName}^");
-                var finalPath = Path.Combine(folderPath, $"{prefix}{d.Name}{Path.GetExtension(d.FullFilePath)}");
-                fileOperations.Add(FileHelper.CopyAsync(tempYddPath, finalPath));
+            if (!string.IsNullOrEmpty(d.FirstPersonPath))
+            {
+                //todo: this probably shouldn't be hardcoded to "_1", handle it when there is option to add more alternate drawable versions
+                fileOperations.Add(FileHelper.CopyAsync(d.FullFirstPersonPath, Path.Combine(folderPath, $"{prefix}{localName}_1{Path.GetExtension(d.FirstPersonPath)}")));
 
-                if (!string.IsNullOrEmpty(d.ClothPhysicsPath))
+                var name = $"{prefix}{localName}".Replace("^", "/");
+                firstPersonFiles.Add(name);
+            }
+
+            foreach (var t in d.Textures)
+            {
+                var buildName = RemoveInvalidChars(t.GetBuildName(d.Number - chunkOffset));
+                var finalTexPath = Path.Combine(folderPath, $"{prefix}{buildName}.ytd");
+
+                byte[]? txtBytes = null;
+                if (t.IsOptimizedDuringBuild)
                 {
-                    fileOperations.Add(FileHelper.CopyAsync(d.FullClothPhysicsPath, Path.Combine(folderPath, $"{prefix}{d.Name}{Path.GetExtension(d.ClothPhysicsPath)}")));
-                }
-
-                if (!string.IsNullOrEmpty(d.FirstPersonPath))
-                {
-                    //todo: this probably shouldn't be hardcoded to "_1", handle it when there is option to add more alternate drawable versions
-                    fileOperations.Add(FileHelper.CopyAsync(d.FullFirstPersonPath, Path.Combine(folderPath, $"{prefix}{d.Name}_1{Path.GetExtension(d.FirstPersonPath)}")));
-                    
-                    var name = $"{prefix}{d.Name}".Replace("^", "/");
-                    firstPersonFiles.Add(name);
-                }
-
-                foreach (var t in d.Textures)
-                {
-                    var buildName = RemoveInvalidChars(t.GetBuildName());
-                    var finalTexPath = Path.Combine(folderPath, $"{prefix}{buildName}.ytd");
-
-                    byte[]? txtBytes = null;
-                    if (t.IsOptimizedDuringBuild)
+                    txtBytes = await ImgHelper.Optimize(t);
+                    if (txtBytes == null)
                     {
-                        txtBytes = await ImgHelper.Optimize(t);
+                        LogHelper.Log($"Skipping corrupted texture: {t.DisplayName}", LogType.Warning);
+                        continue;
+                    }
+                    fileOperations.Add(File.WriteAllBytesAsync(finalTexPath, txtBytes));
+                }
+                else
+                {
+                    if(t.Extension != ".ytd")
+                    {
+                        txtBytes = await ImgHelper.Optimize(t, true);
                         if (txtBytes == null)
                         {
                             LogHelper.Log($"Skipping corrupted texture: {t.DisplayName}", LogType.Warning);
                             continue;
                         }
-                        fileOperations.Add(File.WriteAllBytesAsync(finalTexPath, txtBytes));
                     }
                     else
                     {
-                        if(t.Extension != ".ytd")
-                        {
-                            txtBytes = await ImgHelper.Optimize(t, true);
-                            if (txtBytes == null)
-                            {
-                                LogHelper.Log($"Skipping corrupted texture: {t.DisplayName}", LogType.Warning);
-                                continue;
-                            }
-                        } 
-                        else
-                        {
-                            txtBytes = await FileHelper.ReadAllBytesAsync(t.FullFilePath);
-                        }
-
-                        fileOperations.Add(File.WriteAllBytesAsync(finalTexPath, txtBytes));
+                        txtBytes = await FileHelper.ReadAllBytesAsync(t.FullFilePath);
                     }
+
+                    fileOperations.Add(File.WriteAllBytesAsync(finalTexPath, txtBytes));
                 }
             }
         }
@@ -184,7 +219,7 @@ public class BuildResourceHelper
 
         await Task.Run(() =>
             {
-                var generated = GenerateCreatureMetadata(drawables);
+                var generated = GenerateCreatureMetadata(drawables, chunkOffset);
                 generated?.Save(streamDirectory + "/mp_creaturemetadata_" + GetGenderLetter(sex) + "_" + projectName + ".ymt");
             }
         );
@@ -204,36 +239,44 @@ public class BuildResourceHelper
         {
             foreach (var selectedAddon in MainWindow.AddonManager.Addons)
             {
-                SetAddon(selectedAddon);
-                SetNumber(counter);
-                UpdateBuildPath();
+                // fivem only supports 128 drawables per category, split each addon into chunks of 128
+                for (int chunk = 0; chunk < GetChunkCount(selectedAddon); chunk++)
+                {
+                    SetAddonChunk(selectedAddon, chunk);
+                    SetNumber(counter);
+                    UpdateBuildPath();
 
-                AddBuildTasksForSex(selectedAddon, SexType.male, tasks, metaFiles, counter);
-                AddBuildTasksForSex(selectedAddon, SexType.female, tasks, metaFiles, counter);
+                    AddBuildTasksForSex(selectedAddon, SexType.male, tasks, metaFiles, counter);
+                    AddBuildTasksForSex(selectedAddon, SexType.female, tasks, metaFiles, counter);
 
-                await Task.WhenAll(tasks);
-                BuildFirstPersonAlternatesMeta();
-                BuildPedAlternativeVariationsMeta();
-                BuildFxManifest(metaFiles);
+                    await Task.WhenAll(tasks);
+                    BuildFirstPersonAlternatesMeta();
+                    BuildPedAlternativeVariationsMeta();
+                    BuildFxManifest(metaFiles);
 
-                counter++;
+                    counter++;
 
-                // we don't have to clear firstpersonalternates meta files, because they are cleared in BuildFxManifest
-                metaFiles.Clear();
-                tasks.Clear();
+                    // we don't have to clear firstpersonalternates meta files, because they are cleared in BuildFxManifest
+                    metaFiles.Clear();
+                    tasks.Clear();
+                }
             }
-        } 
+        }
         else
         {
             foreach (var selectedAddon in MainWindow.AddonManager.Addons)
             {
-                SetAddon(selectedAddon);
-                SetNumber(counter);
+                // fivem only supports 128 drawables per category, split each addon into chunks of 128
+                for (int chunk = 0; chunk < GetChunkCount(selectedAddon); chunk++)
+                {
+                    SetAddonChunk(selectedAddon, chunk);
+                    SetNumber(counter);
 
-                AddBuildTasksForSex(selectedAddon, SexType.male, tasks, metaFiles, counter);
-                AddBuildTasksForSex(selectedAddon, SexType.female, tasks, metaFiles, counter);
+                    AddBuildTasksForSex(selectedAddon, SexType.male, tasks, metaFiles, counter);
+                    AddBuildTasksForSex(selectedAddon, SexType.female, tasks, metaFiles, counter);
 
-                counter++;
+                    counter++;
+                }
             }
 
             await Task.WhenAll(tasks);
@@ -939,7 +982,8 @@ public class BuildResourceHelper
 
     private void AddBuildTasksForSex(Addon selectedAddon, SexType sexType, List<Task> tasks, List<string> metaFiles, int counter, RpfDirectoryEntry cdimages = null, RpfDirectoryEntry dataFolder = null)
     {
-        if (selectedAddon.HasSex(sexType))
+        // check the current build chunk, not the whole addon - a chunk may contain only one sex
+        if (_buildDrawables.Any(x => x.Sex == sexType))
         {
             var bytes = BuildYMT(sexType);
             if (_buildResourceType == BuildResourceType.FiveM)
@@ -981,11 +1025,11 @@ public class BuildResourceHelper
         };
 
         ArrayOfBytes12 availComp = new();
-        var generatedAvailComp = _addon.GenerateAvailComp();
+        var generatedAvailComp = Addon.GenerateAvailComp(_buildDrawables);
         availComp.SetBytes(generatedAvailComp);
         CPed.availComp = availComp;
 
-        var allDrawables = _addon.Drawables.Where(x => x.Sex == sex).ToList();
+        var allDrawables = _buildDrawables.Where(x => x.Sex == sex).ToList();
         var allCompDrawablesArray = allDrawables.Where(x => !x.IsProp).ToArray();
         var allPropDrawablesArray = allDrawables.Where(x => x.IsProp).ToArray();
 
@@ -1015,7 +1059,8 @@ public class BuildResourceHelper
 
             components[i] = new CPVComponentData()
             {
-                numAvailTex = (byte)drawablesArray.Sum(y => y.Textures.Count),
+                // numAvailTex is an UnsignedByte in the game format, clamp to 255 to avoid silent overflow with 256 drawables
+                numAvailTex = (byte)Math.Min(drawablesArray.Sum(y => y.Textures.Count), 255),
                 aDrawblData3 = mb.AddItemArrayPtr(MetaName.CPVDrawblData, drawables)
             };
         }
@@ -1035,7 +1080,7 @@ public class BuildResourceHelper
             compInfos[i].pedXml_vfxComps = ePedVarComp.PV_COMP_HEAD;
             compInfos[i].pedXml_flags = 0;
             compInfos[i].pedXml_compIdx = (byte)drawable.TypeNumeric;
-            compInfos[i].pedXml_drawblIdx = (byte)drawable.Number;
+            compInfos[i].pedXml_drawblIdx = (byte)(drawable.Number - _chunkOffset);
         }
 
         CPed.compInfos = mb.AddItemArrayPtr(MetaName.CComponentInfo, compInfos);
@@ -1075,7 +1120,7 @@ public class BuildResourceHelper
             props[i].propFlags = (uint)prop.Flags;
             props[i].flags = 0;
             props[i].anchorId = (byte)prop.TypeNumeric;
-            props[i].propId = (byte)prop.Number;
+            props[i].propId = (byte)(prop.Number - _chunkOffset);
             props[i].Unk_2894625425 = 0;
         }
         propInfo.aPropMetaData = mb.AddItemArrayPtr(MetaName.CPedPropMetaData, props);
@@ -1190,11 +1235,11 @@ public class BuildResourceHelper
         foreach (var sex in new[] { SexType.male, SexType.female })
         {
 
-            var addonMasksHideHair = _addon.Drawables
+            var addonMasksHideHair = _buildDrawables
                 .Where(x => x.Sex == sex && x.TypeNumeric == 1 && !x.IsProp && x.HidesHair)
                 .ToList();
 
-            var addonHairs = _addon.Drawables
+            var addonHairs = _buildDrawables
                 .Where(x => x.Sex == sex && x.TypeNumeric == 2 && !x.IsProp)
                 .ToList();
 
@@ -1224,7 +1269,7 @@ public class BuildResourceHelper
                             {
                                 DlcNameHash = projectName,
                                 Component = 1,
-                                Index = mask.Number
+                                Index = mask.Number - _chunkOffset
                             })]
                         });
                     }
@@ -1236,13 +1281,13 @@ public class BuildResourceHelper
                     {
                         DlcNameHash = projectName,
                         Component = 2,
-                        Index = hair.Number,
+                        Index = hair.Number - _chunkOffset,
                         Alt = 1,
                         SourceAssets = [.. addonMasksHideHair.Select(mask => new SourceAsset
                         {
                             DlcNameHash = projectName,
                             Component = 1,
-                            Index = mask.Number
+                            Index = mask.Number - _chunkOffset
                         })]
                     });
                 }
@@ -1270,7 +1315,7 @@ public class BuildResourceHelper
                     {
                         DlcNameHash = projectName,
                         Component = 2,
-                        Index = hair.Number,
+                        Index = hair.Number - _chunkOffset,
                         Alt = 1,
                         SourceAssets = sourceAssets
                     });
@@ -1290,7 +1335,7 @@ public class BuildResourceHelper
         xmlDoc.Save(finalPath);
     }
 
-    private static RbfFile GenerateCreatureMetadata(List<GDrawable> drawables)
+    private static RbfFile GenerateCreatureMetadata(List<GDrawable> drawables, int chunkOffset = 0)
     {
         //taken from ymteditor because it works fine xd
         var shouldGenCreatureHeels = drawables.Any(x => x.EnableHighHeels);
@@ -1306,7 +1351,7 @@ public class BuildResourceHelper
             {
                 XElement pedCompItem = new("Item");
                 pedCompItem.Add(new XElement("pedCompID", new XAttribute("value", string.Format("0x{0:X}", 6))));
-                pedCompItem.Add(new XElement("pedCompVarIndex", new XAttribute("value", string.Format("0x{0:X}", comp.Number))));
+                pedCompItem.Add(new XElement("pedCompVarIndex", new XAttribute("value", string.Format("0x{0:X}", comp.Number - chunkOffset))));
                 pedCompItem.Add(new XElement("pedCompExpressionIndex", new XAttribute("value", string.Format("0x{0:X}", 4))));
                 pedCompItem.Add(new XElement("tracks", new XAttribute("content", "char_array"), 33));
                 pedCompItem.Add(new XElement("ids", new XAttribute("content", "short_array"), 28462));
@@ -1335,7 +1380,7 @@ public class BuildResourceHelper
             {
                 XElement pedPropItem = new("Item");
                 pedPropItem.Add(new XElement("pedPropID", new XAttribute("value", string.Format("0x{0:X}", 0))));
-                pedPropItem.Add(new XElement("pedPropVarIndex", new XAttribute("value", string.Format("0x{0:X}", prop.Number))));
+                pedPropItem.Add(new XElement("pedPropVarIndex", new XAttribute("value", string.Format("0x{0:X}", prop.Number - chunkOffset))));
                 pedPropItem.Add(new XElement("pedPropExpressionIndex", new XAttribute("value", string.Format("0x{0:X}", 0))));
                 pedPropItem.Add(new XElement("tracks", new XAttribute("content", "char_array"), 33));
                 pedPropItem.Add(new XElement("ids", new XAttribute("content", "short_array"), 13201));
